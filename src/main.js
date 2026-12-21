@@ -8,7 +8,7 @@ nativeTheme.themeSource = 'dark';
 
 const DEFAULTS = {
   saveDir: '', maxMB: 200, resolution: '1080p',
-  codec: 'h264', fps: 'Original', audioKbps: 128, format: 'mp4', onExists: 'rename',
+  codec: 'h264', speed: 'fast', hw: true, fps: 'Original', audioKbps: 128, format: 'mp4', onExists: 'rename',
 };
 let win, cur = null;
 const file = n => path.join(app.getPath('userData'), n);

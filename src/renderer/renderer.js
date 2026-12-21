@@ -81,14 +81,14 @@ async function renderHistory() {
 $('hclear').onclick = async () => { await api.clearHistory(); renderHistory(); };
 
 // ---- settings
-const map = { s_max: 'maxMB', s_res: 'resolution', s_exists: 'onExists', s_codec: 'codec', s_fps: 'fps', s_audio: 'audioKbps', s_format: 'format' };
+const map = { s_max: 'maxMB', s_res: 'resolution', s_exists: 'onExists', s_codec: 'codec', s_fps: 'fps', s_audio: 'audioKbps', s_format: 'format', s_speed: 'speed', s_hw: 'hw' };
 function fillSettings() {
   $('s_dir').value = S.saveDir;
-  for (const [id, k] of Object.entries(map)) $(id).value = S[k];
+  for (const [id, k] of Object.entries(map)) $(id).value = String(S[k]);
   $('dest').value = S.saveDir;
 }
 for (const [id, k] of Object.entries(map)) $(id).onchange = async () => {
-  const v = $(id).type === 'number' ? Math.max(1, Number($(id).value) || 1) : ['audioKbps'].includes(k) ? Number($(id).value) : $(id).value;
+  const v = $(id).type === 'number' ? Math.max(1, Number($(id).value) || 1) : k === 'audioKbps' ? Number($(id).value) : k === 'hw' ? $(id).value === 'true' : $(id).value;
   S = await api.setSettings({ [k]: v });
   if (k === 'maxMB') $('max').value = v; if (k === 'resolution') $('res').value = v;
   replan();

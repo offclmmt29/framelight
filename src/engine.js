@@ -125,6 +125,40 @@ function ffmpeg(args, duration, onFrac, ctl) {
   });
 }
 
+const PRESETS = { fast: 'veryfast', balanced: 'faster', quality: 'medium' };
+const HW = { h264: ['h264_nvenc', 'h264_qsv', 'h264_amf'], h265: ['hevc_nvenc', 'hevc_qsv', 'hevc_amf'] };
+const hwCache = {};
+// Find a working GPU encoder (NVENC / Quick Sync / AMF) by test-encoding a tiny clip. Cached.
+async function detectHw(codec) {
+  const c = codec === 'h265' ? 'h265' : 'h264';
+  if (hwCache[c] !== undefined) return hwCache[c];
+  let have = '';
+  try { have = await run(FFMPEG(), ['-hide_banner', '-encoders']); } catch (_) { /* none */ }
+  for (const name of HW[c]) {
+    if (!have.includes(name)) continue;
+    try {
+      await run(FFMPEG(), ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.2', '-c:v', name, '-f', 'null', NULL_DEV]);
+      return (hwCache[c] = name);
+    } catch (_) { /* try next */ }
+  }
+  return (hwCache[c] = null);
+}
+
+function hwArgs(info, pl, s, enc, out) {
+  const a = ['-y', '-i', info.path, '-map', '0:v:0'];
+  if (info.hasAudio) a.push('-map', '0:a:0');
+  if (pl.outH < info.height) a.push('-vf', `scale=${pl.outW}:${pl.outH}:flags=bicubic`);
+  if (pl.fps < info.fps - 0.01) a.push('-r', String(pl.fps));
+  const b = pl.videoBps;
+  a.push('-c:v', enc, '-b:v', String(b), '-maxrate', String(Math.round(b * 1.05)), '-bufsize', String(b * 2), '-pix_fmt', 'yuv420p');
+  if (enc.includes('nvenc')) a.push('-rc', 'vbr', '-preset', 'p4');
+  else if (enc.includes('amf')) a.push('-rc', 'vbr_peak', '-quality', 'speed');
+  if (enc.startsWith('hevc') && s.format !== 'mkv') a.push('-tag:v', 'hvc1');
+  if (info.hasAudio) a.push('-c:a', 'aac', '-b:a', String(pl.audioBps));
+  if (s.format !== 'mkv') a.push('-movflags', '+faststart');
+  return [...a, out];
+}
+
 function encodeArgs(info, pl, s, pass, logBase, out) {
   const hevc = s.codec === 'h265';
   const vf = [];
@@ -133,7 +167,7 @@ function encodeArgs(info, pl, s, pass, logBase, out) {
   if (pass === 2 && info.hasAudio) a.push('-map', '0:a:0');
   if (vf.length) a.push('-vf', vf.join(','));
   if (pl.fps < info.fps - 0.01) a.push('-r', String(pl.fps));
-  a.push('-c:v', hevc ? 'libx265' : 'libx264', '-b:v', String(pl.videoBps), '-preset', 'medium', '-pix_fmt', 'yuv420p');
+  a.push('-c:v', hevc ? 'libx265' : 'libx264', '-b:v', String(pl.videoBps), '-preset', PRESETS[s.speed] || PRESETS.fast, '-pix_fmt', 'yuv420p');
   if (hevc) a.push('-x265-params', `pass=${pass}:stats=${logBase}.x265:log-level=error`);
   else a.push('-pass', String(pass), '-passlogfile', logBase);
   if (hevc && s.format !== 'mkv') a.push('-tag:v', 'hvc1');
@@ -159,17 +193,33 @@ async function compress(info, settings, onProgress, ctl = {}) {
   const logBase = path.join(os.tmpdir(), 'framelite-' + process.pid + '-' + Date.now());
   const MAX_TRIES = 5;
   let bps = pl.videoBps;
+  let hw = settings.hw === false ? null : await detectHw(settings.codec);
+  if (hw) bps *= 0.95; // GPU rate control is looser: aim a little lower
   try {
     for (let t = 0; t < MAX_TRIES; t++) {
       const cur = { ...pl, videoBps: Math.floor(bps) };
       const base = t / MAX_TRIES, span = 1 / MAX_TRIES;
-      await ffmpeg(encodeArgs(info, cur, settings, 1, logBase, tmp), info.duration, f => onProgress(base + span * f * 0.5), ctl);
-      await ffmpeg(encodeArgs(info, cur, settings, 2, logBase, tmp), info.duration, f => onProgress(base + span * (0.5 + f * 0.5)), ctl);
+      let done = false;
+      if (hw) {
+        try {
+          await ffmpeg(hwArgs(info, cur, settings, hw, tmp), info.duration, f => onProgress(base + span * f), ctl);
+          done = true;
+        } catch (e) {
+          if (ctl.cancelled) throw e;
+          hw = null; // GPU encode failed: fall back to software for this and later tries
+          bps = pl.videoBps;
+          cur.videoBps = Math.floor(bps);
+        }
+      }
+      if (!done) {
+        await ffmpeg(encodeArgs(info, cur, settings, 1, logBase, tmp), info.duration, f => onProgress(base + span * f * 0.4), ctl);
+        await ffmpeg(encodeArgs(info, cur, settings, 2, logBase, tmp), info.duration, f => onProgress(base + span * (0.4 + f * 0.6)), ctl);
+      }
       const size = fs.statSync(tmp).size;
       if (size <= pl.maxBytes) {
         fs.renameSync(tmp, out); // overwrites only when user chose overwrite (resolveOutput)
         onProgress(1);
-        return { outPath: out, size, attempts: t + 1 };
+        return { outPath: out, size, attempts: t + 1, gpu: !!hw };
       }
       // Over the hard limit: scale bitrate down by the overshoot plus extra margin.
       bps = bps * (pl.maxBytes / size) * 0.95;
@@ -181,4 +231,4 @@ async function compress(info, settings, onProgress, ctl = {}) {
   }
 }
 
-module.exports = { probe, plan, compress, resolveOutput, MB, SAFETY };
+module.exports = { detectHw, probe, plan, compress, resolveOutput, MB, SAFETY };
