@@ -253,9 +253,11 @@ async function preview(info, settings, onProgress, ctl = {}) {
   if (pl.alreadySmall) return { outPath: info.path, unchanged: true };
   const dur = Math.min(10, info.duration);
   const clip = { start: Math.max(0, info.duration / 2 - dur / 2), dur };
-  // Saved next to where the compressed video goes, so it's easy to find and delete. Never overwrites.
-  fs.mkdirSync(settings.saveDir, { recursive: true });
-  const out = uniquePath(path.join(settings.saveDir, `${path.parse(info.name).name}_preview.${settings.format === 'mkv' ? 'mkv' : 'mp4'}`));
+  // Saved in a "Preview" folder inside the destination (never temp), so it's easy to find and delete.
+  // Never overwrites an earlier preview.
+  const dir = path.join(settings.saveDir, 'Preview');
+  fs.mkdirSync(dir, { recursive: true });
+  const out = uniquePath(path.join(dir, `${path.parse(info.name).name}_preview.${settings.format === 'mkv' ? 'mkv' : 'mp4'}`));
   const logBase = tmpBase();
   const hw = settings.hw === false ? null : await detectHw(settings.codec);
   try {
