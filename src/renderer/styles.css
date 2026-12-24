@@ -40,3 +40,5 @@ body.drag .tbl{outline:2px dashed var(--blue);outline-offset:-6px}
 .cm div{padding:6px 10px;border-radius:5px;cursor:default}.cm div:hover{background:var(--blue);color:#fff}.cm .off{color:#636366;pointer-events:none}.cm hr{border:0;border-top:1px solid #48484a;margin:4px 0}
 .mini{padding:1px 6px;font-size:12px}
 .banner{display:none;align-items:center;justify-content:space-between;gap:12px;padding:6px 16px;background:#0a84ff22;border-bottom:1px solid var(--line)}.banner.on{display:flex}
+
+.why{color:#ff453a;font-size:11px;margin-top:2px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -1,4 +1,4 @@
-name: Build Windows
+name: Build
 on:
   workflow_dispatch:
     inputs:
@@ -19,12 +19,54 @@ jobs:
         with: { node-version: 22 }
       - run: npm install
       - run: npm test
-      # A tag push, or a manual run with "release" ticked, publishes a GitHub Release
-      # named after package.json's version. Installed apps pick it up as an update.
-      - if: startsWith(github.ref, 'refs/tags/v') || inputs.release
-        run: npm run release
-        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
-      - if: "!startsWith(github.ref, 'refs/tags/v') && !inputs.release"
-        run: npm run dist
+      - run: npm run dist
       - uses: actions/upload-artifact@v4
-        with: { name: Framelite-Setup, path: dist/*.exe }
+        with:
+          name: Framelite-Windows
+          path: |
+            dist/*.exe
+            dist/*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-14 # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+      - run: npm test
+      - run: npm run dist:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Framelite-Mac
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.blockmap
+            dist/latest-mac.yml
+          if-no-files-found: error
+
+  # Publishes only when both platforms built: upload everything to a draft, then make it public.
+  # A release without latest.yml would break updates for installed Windows apps.
+  release:
+    needs: [win, mac]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Check files
+        run: |
+          ls -la out
+          for f in latest.yml latest-mac.yml; do test -f "out/$f" || { echo "missing $f"; exit 1; }; done
+          ls out/*.exe out/*.dmg out/*.zip >/dev/null
+      - name: Draft, upload, publish
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: |
+          V="v$(node -p "require('./package.json').version")"
+          gh release create "$V" --draft --title "Framelite $V" --target "$GITHUB_SHA" --notes "Windows: Framelite-Setup-*.exe. Mac (Apple Silicon): Framelite-*.dmg. The Mac app is unsigned: right-click it and choose Open the first time."
+          gh release upload "$V" out/*
+          gh release edit "$V" --draft=false

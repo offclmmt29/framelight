@@ -128,9 +128,9 @@ function ffmpeg(args, duration, onFrac, ctl) {
 }
 
 const PRESETS = { fast: 'veryfast', balanced: 'faster', quality: 'medium' };
-const HW = { h264: ['h264_nvenc', 'h264_qsv', 'h264_amf'], h265: ['hevc_nvenc', 'hevc_qsv', 'hevc_amf'] };
+const HW = { h264: ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_videotoolbox'], h265: ['hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'hevc_videotoolbox'] };
 const hwCache = {};
-// Find a working GPU encoder (NVENC / Quick Sync / AMF) by test-encoding a tiny clip. Cached.
+// Find a working GPU encoder (NVENC / Quick Sync / AMF / VideoToolbox on Mac) by test-encoding a tiny clip. Cached.
 async function detectHw(codec) {
   const c = codec === 'h265' ? 'h265' : 'h264';
   if (hwCache[c] !== undefined) return hwCache[c];
@@ -155,7 +155,10 @@ function hwArgs(info, pl, s, enc, out, clip) {
   if (pl.outH < info.height) a.push('-vf', `scale=${pl.outW}:${pl.outH}:flags=bicubic`);
   if (pl.fps < info.fps - 0.01) a.push('-r', String(pl.fps));
   const b = pl.videoBps;
-  a.push('-c:v', enc, '-b:v', String(b), '-maxrate', String(Math.round(b * 1.05)), '-bufsize', String(b * 2), '-pix_fmt', 'yuv420p');
+  const vt = enc.includes('videotoolbox');
+  a.push('-c:v', enc, '-b:v', String(b));
+  if (!vt) a.push('-maxrate', String(Math.round(b * 1.05)), '-bufsize', String(b * 2));
+  a.push('-pix_fmt', 'yuv420p');
   if (enc.includes('nvenc')) a.push('-rc', 'vbr', '-preset', 'p4');
   else if (enc.includes('amf')) a.push('-rc', 'vbr_peak', '-quality', 'speed');
   if (enc.startsWith('hevc') && s.format !== 'mkv') a.push('-tag:v', 'hvc1');
@@ -233,6 +236,8 @@ async function compress(info, settings, onProgress, ctl = {}) {
       }
       // Over the hard limit: scale bitrate down by the overshoot plus extra margin.
       bps = bps * (pl.maxBytes / size) * 0.95;
+      // The GPU can't hit tight limits reliably: finish the job on the CPU two-pass encoder.
+      if (hw) { hw = null; bps = pl.videoBps * 0.97; continue; }
       if (bps < MIN_VIDEO_BPS) break;
     }
     throw new Error('Could not fit under the max size');

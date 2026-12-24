@@ -1,12 +1,13 @@
 {
   "name": "framelite",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Simple batch video compressor with a hard max file size.",
   "main": "src/main.js",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/engine.test.js",
+    "dist:mac": "electron-builder --mac --arm64 --publish never",
     "dist": "electron-builder --win --x64 --publish never",
     "release": "electron-builder --win --x64 --publish always"
   },
@@ -30,6 +31,14 @@
       "node_modules/ffmpeg-static/**",
       "node_modules/ffprobe-static/**"
     ],
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.video",
+      "identity": null
+    },
     "win": {
       "target": "nsis"
     },

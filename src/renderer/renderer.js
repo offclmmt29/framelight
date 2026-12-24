@@ -45,7 +45,7 @@ function statusCell(q) {
     default: txt = 'Queued'; cls = 'st';
   }
   const tag = q.enc && q.status !== 'queued' ? ` <span class="tag" title="Encoded with ${q.enc === 'GPU' ? 'graphics card' : 'processor'}">${q.enc}</span>` : '';
-  return `<div class="pg"><div class="tr"><i style="width:${w}%"></i></div><b class="${cls}" title="${esc(q.error || '')}">${txt}</b>${tag}</div>`;
+  return `<div class="pg"><div class="tr"><i style="width:${w}%"></i></div><b class="${cls}" title="${esc(q.error || '')}">${txt}</b>${tag}</div>${q.status === 'error' && q.error ? `<div class="why" title="${esc(q.error)}">${esc(q.error)}</div>` : ''}`;
 }
 function actions(q) {
   const x = `<button class="ib x" data-a="x" title="${busy(q) ? 'Cancel' : 'Remove from list'}">${ICON.x}</button>`;
