@@ -6,12 +6,21 @@ on:
         description: Publish a GitHub Release (installed apps update to it)
         type: boolean
         default: false
+      windows:
+        description: Build Windows
+        type: boolean
+        default: true
+      mac:
+        description: Build Mac
+        type: boolean
+        default: true
   push:
     tags: ['v*']
 permissions:
   contents: write
 jobs:
   win:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +39,7 @@ jobs:
           if-no-files-found: error
 
   mac:
+    if: github.event_name != 'workflow_dispatch' || inputs.mac
     runs-on: macos-latest # Apple Silicon
     steps:
       - uses: actions/checkout@v4
@@ -48,11 +58,15 @@ jobs:
             dist/latest-mac.yml
           if-no-files-found: error
 
-  # Publishes only when both platforms built: upload everything to a draft, then make it public.
-  # A release without latest.yml would break updates for installed Windows apps.
+  # Publishes only when every platform that was built succeeded. A new release is filled as a
+  # draft and made public at the end; files for an existing release (e.g. Mac added later) are
+  # uploaded to it. A release without latest.yml would break updates for installed Windows apps.
   release:
     needs: [win, mac]
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    if: >-
+      always() && (startsWith(github.ref, 'refs/tags/v') || inputs.release) &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      contains(needs.*.result, 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,12 +75,16 @@ jobs:
       - name: Check files
         run: |
           ls -la out
-          for f in latest.yml latest-mac.yml; do test -f "out/$f" || { echo "missing $f"; exit 1; }; done
-          ls out/*.exe out/*.dmg out/*.zip >/dev/null
-      - name: Draft, upload, publish
+          if [ "${{ needs.win.result }}" = success ]; then test -f out/latest.yml && ls out/*.exe >/dev/null; fi
+          if [ "${{ needs.mac.result }}" = success ]; then test -f out/latest-mac.yml && ls out/*.dmg out/*.zip >/dev/null; fi
+      - name: Publish
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
         run: |
           V="v$(node -p "require('./package.json').version")"
-          gh release create "$V" --draft --title "Framelite $V" --target "$GITHUB_SHA" --notes "Windows: Framelite-Setup-*.exe. Mac (Apple Silicon): Framelite-*.dmg. The Mac app is unsigned: right-click it and choose Open the first time."
-          gh release upload "$V" out/*
-          gh release edit "$V" --draft=false
+          if gh release view "$V" >/dev/null 2>&1; then
+            gh release upload "$V" out/* --clobber
+          else
+            gh release create "$V" --draft --title "Framelite $V" --target "$GITHUB_SHA" --notes "Windows: Framelite-Setup-*.exe. Mac (Apple Silicon): Framelite-*.dmg, when listed. The Mac app is unsigned: right-click it and choose Open the first time."
+            gh release upload "$V" out/*
+            gh release edit "$V" --draft=false
+          fi
