@@ -42,3 +42,4 @@ body.drag .tbl{outline:2px dashed var(--blue);outline-offset:-6px}
 .banner{display:none;align-items:center;justify-content:space-between;gap:12px;padding:6px 16px;background:#0a84ff22;border-bottom:1px solid var(--line)}.banner.on{display:flex}
 
 .why{color:#ff453a;font-size:11px;margin-top:2px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.foot{align-items:center}.fr{display:flex;align-items:center;gap:14px}.foot .btn{font-size:13px}
