@@ -18,7 +18,7 @@ input[type=number]{width:70px}.wide{width:200px}
 table{width:100%;border-collapse:collapse;min-width:820px}
 th{position:sticky;top:0;background:var(--win);text-align:left;font-weight:500;color:var(--sub);padding:8px 16px;border-bottom:1px solid var(--line);font-size:12px}
 td{padding:10px 16px;border-bottom:1px solid var(--line);white-space:nowrap}
-td.n{max-width:240px;overflow:hidden;text-overflow:ellipsis}
+td.n{max-width:var(--nw,240px);overflow:hidden;text-overflow:ellipsis}th:first-child{width:var(--nw,240px);max-width:var(--nw,240px)}.rz{position:absolute;right:0;top:0;bottom:0;width:8px;cursor:col-resize}.rz::after{content:"";position:absolute;right:3px;top:8px;bottom:8px;width:2px;border-radius:1px;background:#636366}.rz:hover::after,.rz.on::after{background:var(--blue);top:4px;bottom:4px}.btn.plus{display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;padding:0}.tab.gear{margin-left:auto;padding:6px 10px;display:flex;align-items:center}
 tr:hover td{background:#252527}
 .pg{display:flex;align-items:center;gap:8px;min-width:170px}
 .tr{flex:1;height:8px;background:var(--track);border-radius:4px;overflow:hidden}

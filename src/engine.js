@@ -55,9 +55,10 @@ async function probe(file) {
 
 const even = n => Math.max(2, Math.round(n / 2) * 2);
 
-// Pure planning: no I/O. opts: { maxMB, resolution, audioKbps, fps }
+// Pure planning: no I/O. opts: { maxMB | cutPct, resolution, audioKbps, fps }
 function plan(info, opts) {
-  const maxBytes = opts.maxMB * MB;
+  // Cut mode: each file's own hard limit is its size minus the chosen cut. Size mode: one limit for all files.
+  const maxBytes = opts.cutPct > 0 ? Math.max(1, Math.round(info.size * (1 - opts.cutPct / 100))) : opts.maxMB * MB;
   const targetH = RES_HEIGHT[opts.resolution];
   const outH = targetH ? Math.min(info.height, targetH) : info.height; // never upscale
   const k = outH / info.height;

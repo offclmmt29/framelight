@@ -61,3 +61,12 @@ test('preview makes a short clip and pause/resume does not break encoding', { sk
   const r = await run;
   assert.ok(r.size <= 2 * engine.MB);
 });
+
+test('cut mode limits each file to its own size minus the cut', () => {
+  const p = engine.plan(info, { cutPct: 50, maxMB: 1, resolution: 'Original' });
+  assert.strictEqual(p.maxBytes, 5e8);
+  assert.strictEqual(p.alreadySmall, false);
+  const small = engine.plan({ ...info, size: 1e8, duration: 60 }, { cutPct: 90, maxMB: 1000, resolution: 'Original' });
+  assert.strictEqual(small.maxBytes, 1e7);
+  assert.strictEqual(small.alreadySmall, false);
+});

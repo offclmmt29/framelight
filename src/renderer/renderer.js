@@ -26,7 +26,10 @@ function banner(text, btn, fn) {
 }
 
 // ---- queue
-const opts = () => ({ maxMB: Math.max(1, Number($('max').value) || 1), resolution: $('res').value });
+const sizeMode = () => $('kind').value === 'size';
+const opts = () => ({ maxMB: Math.max(1, Number($('max').value) || 1), cutPct: sizeMode() ? null : Number($('cut').value), resolution: $('res').value });
+const folderName = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
+const showDest = () => { $('dest').value = folderName(S.saveDir); $('dest').title = S.saveDir || ''; };
 async function replan() {
   const o = { ...S, ...opts() };
   for (const q of queue) if (q.info) q.plan = await api.plan(q.info, o);
@@ -81,8 +84,15 @@ async function add(paths) {
 }
 $('add').onclick = async () => add(await api.pickVideos());
 $('clear').onclick = () => { queue = queue.filter(busy); render(); };
-$('max').oninput = replan; $('res').onchange = replan;
-$('browse').onclick = async () => { const d = await api.pickFolder(); if (d) { S = await api.setSettings({ saveDir: d }); $('dest').value = S.saveDir; } };
+$('max').oninput = replan; $('res').onchange = replan; $('cut').onchange = replan;
+$('kind').onchange = () => { $('cut').style.display = sizeMode() ? 'none' : ''; $('mbw').style.display = sizeMode() ? '' : 'none'; replan(); };
+// drag the grip in the Name header to resize that column (width kept in a CSS variable so render() doesn't lose it)
+{ const th = document.querySelector('#compress th'), rz = document.createElement('div'); rz.className = 'rz'; rz.title = 'Drag to resize'; th.appendChild(rz);
+  rz.addEventListener('mousedown', e => { e.preventDefault(); const x0 = e.clientX, w0 = th.offsetWidth; rz.classList.add('on');
+    const mv = ev => document.documentElement.style.setProperty('--nw', Math.max(120, Math.min(520, w0 + ev.clientX - x0)) + 'px');
+    const up = () => { rz.classList.remove('on'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up); }); }
+$('browse').onclick = async () => { const d = await api.pickFolder(); if (d) { S = await api.setSettings({ saveDir: d }); showDest(); } };
 document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
 document.addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); add([...e.dataTransfer.files].map(f => api.pathFor(f))); });
@@ -193,7 +203,7 @@ const map = { s_max: 'maxMB', s_res: 'resolution', s_exists: 'onExists', s_codec
 function fillSettings() {
   $('s_dir').value = S.saveDir;
   for (const [id, k] of Object.entries(map)) $(id).value = String(S[k]);
-  $('dest').value = S.saveDir;
+  showDest();
 }
 for (const [id, k] of Object.entries(map)) $(id).onchange = async () => {
   const v = $(id).type === 'number' ? Math.max(1, Number($(id).value) || 1) : k === 'audioKbps' ? Number($(id).value) : k === 'hw' ? $(id).value === 'true' : $(id).value;
