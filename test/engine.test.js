@@ -40,3 +40,22 @@ test('end-to-end: output never exceeds max, original untouched', { skip: !hasFfm
   assert.strictEqual(fs.statSync(r.outPath).size, r.size);
   assert.strictEqual(fs.statSync(src).size, before);
 });
+
+test('preview makes a short clip and pause/resume does not break encoding', { skip: !hasFfmpeg }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fl-'));
+  const src = path.join(dir, 'in.mp4');
+  spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-f', 'lavfi', '-i', 'sine', '-t', '30', '-c:v', 'libx264', '-b:v', '4M', '-c:a', 'aac', src]);
+  const i = await engine.probe(src);
+  const s = { saveDir: path.join(dir, 'out'), maxMB: 2, resolution: 'Original', codec: 'h264', fps: 'Original', audioKbps: 96, format: 'mp4', onExists: 'rename', hw: false };
+  const p = await engine.preview(i, s, () => {});
+  const pi = await engine.probe(p.outPath);
+  assert.ok(Math.abs(pi.duration - 10) < 0.6, `preview ${pi.duration}s`);
+  const ctl = {};
+  const run = engine.compress(i, s, () => {}, ctl);
+  await new Promise(r => setTimeout(r, 400));
+  ctl.paused = true; await engine.setPaused(ctl.child, true);
+  await new Promise(r => setTimeout(r, 400));
+  ctl.paused = false; await engine.setPaused(ctl.child, false);
+  const r = await run;
+  assert.ok(r.size <= 2 * engine.MB);
+});

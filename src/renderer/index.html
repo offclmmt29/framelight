@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>Framelite</title><link rel="stylesheet" href="styles.css"></head>
 <body>
+<div id="banner" class="banner"><span id="btext"></span><button class="btn sm" id="bbtn"></button></div>
 <div class="tabs"><div class="tab on" data-t="compress">Compress</div><div class="tab" data-t="history">History</div><div class="tab" data-t="settings">Settings</div></div>
 
 <section id="compress" class="view on">
@@ -16,10 +17,11 @@
     <button class="btn p" id="go">Compress All</button>
   </div>
   <div class="tbl"><table>
-    <thead><tr><th>Name</th><th>Original Size</th><th>Projected Size</th><th>Saved</th><th>Warning</th><th>Progress</th></tr></thead>
+    <thead><tr><th>Name</th><th>Original Size</th><th>Projected Size</th><th>Saved</th><th>Warning</th><th>Progress</th><th></th></tr></thead>
     <tbody id="rows"></tbody></table>
     <div id="empty" class="empty">Drop videos here or click Add Videos</div></div>
-  <div class="foot"><span id="f1"></span><span id="f2"></span></div>
+  <div class="foot"><span id="f1"></span><span><label for="after">When done</label><select id="after" class="mini"><option value="none">Do nothing</option><option value="sleep">Sleep</option><option value="shutdown">Shut down</option></select></span><span id="f2"></span></div>
+  <div id="menu" class="cm"><div data-m="top">Move to top of queue</div><div data-m="up">Move up</div><hr><div data-m="preview">Preview 10 seconds</div></div>
 </section>
 
 <section id="history" class="view">
@@ -36,6 +38,7 @@
     <div class="row"><label>Default max size</label><span><input id="s_max" type="number" min="1"> MB</span></div>
     <div class="row"><label>Default resolution</label><select id="s_res"><option>Original</option><option>4K</option><option>1080p</option><option>720p</option><option>480p</option></select></div>
     <div class="row"><label>If file already exists</label><select id="s_exists"><option value="rename">Keep both (rename)</option><option value="overwrite">Overwrite</option><option value="skip">Skip</option></select></div>
+    <div class="row"><label>Version <span id="ver" class="sub"></span></label><span><span id="ustat" class="sub"></span> <button class="btn" id="ucheck">Check for updates</button></span></div>
     <details><summary>Advanced</summary>
       <div class="row"><label>Speed</label><select id="s_speed"><option value="fast">Fast (default)</option><option value="balanced">Balanced</option><option value="quality">Best quality (slow)</option></select></div>
       <div class="row"><label>Use graphics card when available</label><select id="s_hw"><option value="true">On</option><option value="false">Off</option></select></div>

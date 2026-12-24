@@ -106,8 +106,10 @@ function resolveOutput(info, s) {
 
 function ffmpeg(args, duration, onFrac, ctl) {
   return new Promise((resolve, reject) => {
+    if (ctl.cancelled) return reject(new Error('Cancelled'));
     const p = spawn(FFMPEG(), ['-hide_banner', '-nostdin', '-progress', 'pipe:1', '-nostats', ...args], { windowsHide: true });
     ctl.child = p;
+    if (ctl.paused) setPaused(p, true); // paused between passes: keep the next pass paused too
     let err = '', buf = '';
     p.stdout.on('data', d => {
       buf += d;
@@ -144,8 +146,11 @@ async function detectHw(codec) {
   return (hwCache[c] = null);
 }
 
-function hwArgs(info, pl, s, enc, out) {
-  const a = ['-y', '-i', info.path, '-map', '0:v:0'];
+// Input args; clip = { start, dur } trims to a short segment (used for previews).
+const input = (info, clip) => ['-y', ...(clip ? ['-ss', String(clip.start), '-t', String(clip.dur)] : []), '-i', info.path];
+
+function hwArgs(info, pl, s, enc, out, clip) {
+  const a = [...input(info, clip), '-map', '0:v:0'];
   if (info.hasAudio) a.push('-map', '0:a:0');
   if (pl.outH < info.height) a.push('-vf', `scale=${pl.outW}:${pl.outH}:flags=bicubic`);
   if (pl.fps < info.fps - 0.01) a.push('-r', String(pl.fps));
@@ -159,13 +164,11 @@ function hwArgs(info, pl, s, enc, out) {
   return [...a, out];
 }
 
-function encodeArgs(info, pl, s, pass, logBase, out) {
+function encodeArgs(info, pl, s, pass, logBase, out, clip) {
   const hevc = s.codec === 'h265';
-  const vf = [];
-  if (pl.outH < info.height) vf.push(`scale=${pl.outW}:${pl.outH}:flags=lanczos`);
-  const a = ['-y', '-i', info.path, '-map', '0:v:0'];
+  const a = [...input(info, clip), '-map', '0:v:0'];
   if (pass === 2 && info.hasAudio) a.push('-map', '0:a:0');
-  if (vf.length) a.push('-vf', vf.join(','));
+  if (pl.outH < info.height) a.push('-vf', `scale=${pl.outW}:${pl.outH}:flags=lanczos`);
   if (pl.fps < info.fps - 0.01) a.push('-r', String(pl.fps));
   a.push('-c:v', hevc ? 'libx265' : 'libx264', '-b:v', String(pl.videoBps), '-preset', PRESETS[s.speed] || PRESETS.fast, '-pix_fmt', 'yuv420p');
   if (hevc) a.push('-x265-params', `pass=${pass}:stats=${logBase}.x265:log-level=error`);
@@ -177,8 +180,32 @@ function encodeArgs(info, pl, s, pass, logBase, out) {
   return [...a, out];
 }
 
-// Encode with two passes; verify the final size; re-encode lower if over the hard limit.
-// settings: { saveDir, maxMB, resolution, codec, fps, audioKbps, format, onExists }
+const tmpBase = () => path.join(os.tmpdir(), 'framelite-' + process.pid + '-' + Date.now());
+const cleanLogs = b => [b + '-0.log', b + '-0.log.mbtree', b + '.x265', b + '.x265.cutree'].forEach(f => fs.rmSync(f, { force: true }));
+
+// One encode at cur.videoBps. Tries the GPU encoder `hw` first, falls back to CPU two-pass.
+// Returns the GPU encoder used, or null for CPU. Reports which one via ctl.onEncoder.
+async function encodeOnce(info, cur, s, hw, out, logBase, onFrac, ctl, clip) {
+  const dur = clip ? clip.dur : info.duration;
+  if (hw) {
+    ctl.onEncoder && ctl.onEncoder('GPU');
+    try {
+      await ffmpeg(hwArgs(info, cur, s, hw, out, clip), dur, onFrac, ctl);
+      return hw;
+    } catch (e) {
+      if (ctl.cancelled) throw e;
+      cur = { ...cur, videoBps: Math.floor(cur.videoBps / 0.95) }; // undo the GPU margin
+    }
+  }
+  ctl.onEncoder && ctl.onEncoder('CPU');
+  await ffmpeg(encodeArgs(info, cur, s, 1, logBase, out, clip), dur, f => onFrac(f * 0.4), ctl);
+  await ffmpeg(encodeArgs(info, cur, s, 2, logBase, out, clip), dur, f => onFrac(0.4 + f * 0.6), ctl);
+  return null;
+}
+
+// Encode; verify the final size; re-encode lower if over the hard limit.
+// settings: { saveDir, maxMB, resolution, codec, fps, audioKbps, format, onExists, speed, hw }
+// ctl: { cancelled, child, onEncoder(label) } shared with the caller for cancel/pause.
 async function compress(info, settings, onProgress, ctl = {}) {
   const pl = plan(info, settings);
   fs.mkdirSync(settings.saveDir, { recursive: true });
@@ -190,31 +217,14 @@ async function compress(info, settings, onProgress, ctl = {}) {
     return { outPath: out, size: info.size, copied: true };
   }
   const tmp = out + '.part' + path.extname(out);
-  const logBase = path.join(os.tmpdir(), 'framelite-' + process.pid + '-' + Date.now());
+  const logBase = tmpBase();
   const MAX_TRIES = 5;
-  let bps = pl.videoBps;
   let hw = settings.hw === false ? null : await detectHw(settings.codec);
-  if (hw) bps *= 0.95; // GPU rate control is looser: aim a little lower
+  let bps = hw ? pl.videoBps * 0.95 : pl.videoBps; // GPU rate control is looser: aim a little lower
   try {
     for (let t = 0; t < MAX_TRIES; t++) {
-      const cur = { ...pl, videoBps: Math.floor(bps) };
-      const base = t / MAX_TRIES, span = 1 / MAX_TRIES;
-      let done = false;
-      if (hw) {
-        try {
-          await ffmpeg(hwArgs(info, cur, settings, hw, tmp), info.duration, f => onProgress(base + span * f), ctl);
-          done = true;
-        } catch (e) {
-          if (ctl.cancelled) throw e;
-          hw = null; // GPU encode failed: fall back to software for this and later tries
-          bps = pl.videoBps;
-          cur.videoBps = Math.floor(bps);
-        }
-      }
-      if (!done) {
-        await ffmpeg(encodeArgs(info, cur, settings, 1, logBase, tmp), info.duration, f => onProgress(base + span * f * 0.4), ctl);
-        await ffmpeg(encodeArgs(info, cur, settings, 2, logBase, tmp), info.duration, f => onProgress(base + span * (0.4 + f * 0.6)), ctl);
-      }
+      if (t > 0) onProgress(0); // retry starts the bar over
+      hw = await encodeOnce(info, { ...pl, videoBps: Math.floor(bps) }, settings, hw, tmp, logBase, onProgress, ctl);
       const size = fs.statSync(tmp).size;
       if (size <= pl.maxBytes) {
         fs.renameSync(tmp, out); // overwrites only when user chose overwrite (resolveOutput)
@@ -227,8 +237,41 @@ async function compress(info, settings, onProgress, ctl = {}) {
     }
     throw new Error('Could not fit under the max size');
   } finally {
-    for (const f of [tmp, logBase + '-0.log', logBase + '-0.log.mbtree', logBase + '.x265', logBase + '.x265.cutree']) fs.rmSync(f, { force: true });
+    fs.rmSync(tmp, { force: true });
+    cleanLogs(logBase);
   }
 }
 
-module.exports = { detectHw, probe, plan, compress, resolveOutput, MB, SAFETY };
+// 10-second sample from the middle of the video at the bitrate the full job would use.
+async function preview(info, settings, onProgress, ctl = {}) {
+  const pl = plan(info, settings);
+  if (pl.alreadySmall) return { outPath: info.path, unchanged: true };
+  const dur = Math.min(10, info.duration);
+  const clip = { start: Math.max(0, info.duration / 2 - dur / 2), dur };
+  const out = path.join(os.tmpdir(), `framelite-preview-${Date.now()}.${settings.format === 'mkv' ? 'mkv' : 'mp4'}`);
+  const logBase = tmpBase();
+  const hw = settings.hw === false ? null : await detectHw(settings.codec);
+  try {
+    const used = await encodeOnce(info, { ...pl, videoBps: Math.floor(hw ? pl.videoBps * 0.95 : pl.videoBps) }, settings, hw, out, logBase, onProgress, ctl, clip);
+    return { outPath: out, gpu: !!used };
+  } catch (e) {
+    fs.rmSync(out, { force: true });
+    throw e;
+  } finally { cleanLogs(logBase); }
+}
+
+// Pause / resume a running ffmpeg. Windows has no SIGSTOP, so use NtSuspendProcess via PowerShell.
+function setPaused(child, paused) {
+  if (!child || child.exitCode !== null) return Promise.resolve();
+  if (process.platform !== 'win32') { child.kill(paused ? 'SIGSTOP' : 'SIGCONT'); return Promise.resolve(); }
+  const fn = paused ? 'NtSuspendProcess' : 'NtResumeProcess';
+  const ps = `$s='[DllImport("ntdll.dll")] public static extern int ${fn}(IntPtr h);';` +
+    `$t=Add-Type -MemberDefinition $s -Name N -Namespace W -PassThru;` +
+    `$t::${fn}((Get-Process -Id ${child.pid}).Handle)`;
+  return new Promise(res => {
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
+    p.on('close', res); p.on('error', res);
+  });
+}
+
+module.exports = { detectHw, probe, plan, compress, preview, setPaused, resolveOutput, MB, SAFETY };

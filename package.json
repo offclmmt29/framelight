@@ -1,17 +1,19 @@
 {
   "name": "framelite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Simple batch video compressor with a hard max file size.",
   "main": "src/main.js",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/engine.test.js",
-    "dist": "electron-builder --win --x64 --publish never"
+    "dist": "electron-builder --win --x64 --publish never",
+    "release": "electron-builder --win --x64 --publish always"
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0",
-    "ffprobe-static": "^3.1.0"
+    "ffprobe-static": "^3.1.0",
+    "electron-updater": "^6.3.9"
   },
   "devDependencies": {
     "electron": "^33.0.0",
@@ -20,8 +22,24 @@
   "build": {
     "appId": "app.framelite",
     "productName": "Framelite",
-    "files": ["src/**", "package.json"],
-    "asarUnpack": ["node_modules/ffmpeg-static/**", "node_modules/ffprobe-static/**"],
-    "win": { "target": "nsis" }
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "node_modules/ffprobe-static/**"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "offclmmt29",
+        "repo": "framelight",
+        "releaseType": "release"
+      }
+    ]
   }
 }
