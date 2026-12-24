@@ -48,6 +48,8 @@ test('preview makes a short clip and pause/resume does not break encoding', { sk
   const i = await engine.probe(src);
   const s = { saveDir: path.join(dir, 'out'), maxMB: 2, resolution: 'Original', codec: 'h264', fps: 'Original', audioKbps: 96, format: 'mp4', onExists: 'rename', hw: false };
   const p = await engine.preview(i, s, () => {});
+  assert.strictEqual(path.dirname(p.outPath), s.saveDir);
+  assert.strictEqual(path.basename(p.outPath), 'in_preview.mp4');
   const pi = await engine.probe(p.outPath);
   assert.ok(Math.abs(pi.duration - 10) < 0.6, `preview ${pi.duration}s`);
   const ctl = {};
