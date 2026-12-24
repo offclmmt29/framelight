@@ -1,6 +1,11 @@
 name: Build Windows
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a GitHub Release (installed apps update to it)
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 permissions:
@@ -14,11 +19,12 @@ jobs:
         with: { node-version: 22 }
       - run: npm install
       - run: npm test
-      # Tag pushes publish a GitHub Release, which installed apps pick up as an update.
-      - if: startsWith(github.ref, 'refs/tags/v')
+      # A tag push, or a manual run with "release" ticked, publishes a GitHub Release
+      # named after package.json's version. Installed apps pick it up as an update.
+      - if: startsWith(github.ref, 'refs/tags/v') || inputs.release
         run: npm run release
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
-      - if: "!startsWith(github.ref, 'refs/tags/v')"
+      - if: "!startsWith(github.ref, 'refs/tags/v') && !inputs.release"
         run: npm run dist
       - uses: actions/upload-artifact@v4
         with: { name: Framelite-Setup, path: dist/*.exe }
